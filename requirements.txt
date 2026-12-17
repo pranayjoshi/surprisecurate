@@ -1,0 +1,6 @@
+torch>=2.3
+numpy
+transformers>=4.53
+lerobot[dataset]
+pytest
+matplotlib
