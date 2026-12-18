@@ -1,6 +1,11 @@
 cache/
+cache_*/
+results_*/
+.pytest_cache/
 ckpt/
 results/
 __pycache__/
 *.pyc
 .venv/
+logs/
+docs/writeup.html

@@ -41,7 +41,9 @@ cache/ep_{episode_index:05d}.pt = {
     "thumbs": uint8 [6, 128, 128, 3]  (frames evenly spaced through the episode, same centre
               square crop the encoder sees, resized to 128),
 }
-plus cache/manifest.json. Every file loads with torch.load(path, weights_only=True).
+plus cache/manifest.json (run config, pinned dataset revision, versions, per-episode encode seconds, and
+the source's robot_type / action_dim / action_names / camera_shape from LeRobotEpisodes.describe()).
+Every file loads with torch.load(path, weights_only=True).
 Files are written atomically (tmp + rename), so a killed run can be resumed: finished episodes
 are skipped.
 """
@@ -225,7 +227,11 @@ class VJEPA2Encoder:
     def encode_episode(self, frames: torch.Tensor, clips: np.ndarray, batch: int = 8) -> torch.Tensor:
         """frames: uint8 [N, 3, H, W]; clips: [T, clip_len] row indices into `frames`.
         Returns float32 [T, D]."""
-        px = self.preprocess(frames)
+        return self.encode_pixels(self.preprocess(frames), clips, batch)
+
+    @torch.inference_mode()
+    def encode_pixels(self, px: torch.Tensor, clips: np.ndarray, batch: int = 8) -> torch.Tensor:
+        """Like encode_episode, but `px` is already preprocessed: float32 [N, 3, R, R]."""
         out = []
         for i in range(0, len(clips), batch):
             idx = torch.as_tensor(clips[i:i + batch])
@@ -309,8 +315,28 @@ class LeRobotEpisodes:
         ts = [shift + float(timestamps[f]) for f in frame_ids]
         return decode_video_frames(path, ts, self.tolerance_s, backend=self.video_backend, return_uint8=True)
 
+    def describe(self) -> dict:
+        """Plain-JSON facts about the source for manifest.json (robot, action layout, camera)."""
+        act = self.meta.features.get("action", {})
+        cam = self.meta.features.get(self.camera_key, {})
+        names = act.get("names")
+        if isinstance(names, dict):  # some datasets nest names, e.g. {"motors": [...]}
+            names = next(iter(names.values()), None)
+        return {
+            "robot_type": str(self.meta.robot_type or ""),
+            "codebase_version": str(self.meta.info.get("codebase_version", "")),
+            "action_dim": int(np.prod(act.get("shape", (0,)))),
+            "action_names": [str(n) for n in names] if isinstance(names, (list, tuple)) else None,
+            "camera_shape": [int(x) for x in cam.get("shape", ())],
+            "video_keys": [str(k) for k in self.meta.video_keys],
+            "dataset_total_frames": int(self.meta.total_frames),
+        }
+
 
 # --------------------------------------------------------------------------- driver
+
+DECODE_CHUNK = 64  # frames decoded at once; equals VJEPA2Encoder.preprocess's chunk, so output is unchanged
+
 
 def cache_episode(src: LeRobotEpisodes, enc: VJEPA2Encoder, ep: int, stride: int, batch: int) -> dict:
     tab = src.table(ep)
@@ -320,10 +346,18 @@ def cache_episode(src: LeRobotEpisodes, enc: VJEPA2Encoder, ep: int, stride: int
     thumbs_at = thumb_indices(L)
     needed = sorted(set(clips.ravel().tolist()) | set(thumbs_at))
     row_of = {f: i for i, f in enumerate(needed)}
-    frames = src.frames(ep, needed, tab["timestamp"])
-    z = enc.encode_episode(frames, np.vectorize(row_of.__getitem__)(clips), batch=batch)
-    thumbs = make_thumbs(frames[[row_of[f] for f in thumbs_at]])
-    del frames
+    # Decode and preprocess in chunks so a long high-resolution episode (e.g. 645 frames at 720p,
+    # ~1.8 GB as uint8) never sits in memory whole; only the 256 px processed frames are kept.
+    px, thumb_frames, want = [], {}, set(thumbs_at)
+    for i in range(0, len(needed), DECODE_CHUNK):
+        ids = needed[i:i + DECODE_CHUNK]
+        frames = src.frames(ep, ids, tab["timestamp"])
+        px.append(enc.preprocess(frames))
+        thumb_frames.update({f: frames[j].clone() for j, f in enumerate(ids) if f in want})
+        del frames
+    z = enc.encode_pixels(torch.cat(px), np.vectorize(row_of.__getitem__)(clips), batch=batch)
+    del px
+    thumbs = make_thumbs(torch.stack([thumb_frames[f] for f in thumbs_at]))
     a = align_actions(tab["action"], fidx, stride)
     meta = {"repo_id": src.repo_id, "episode_index": ep, "fps": src.fps, "stride": stride,
             "frame_index": fidx, "camera_key": src.camera_key, "task": src.task(ep)}
@@ -377,6 +411,7 @@ def main() -> None:
         "action_alignment": "a[t] = action[min(frame_index[t] + stride, L - 1)] (commanded target at next step)",
         "clip_frames": "clip_len consecutive source frames ending at frame_index[t]",
         "dataset_episodes": len(src), "versions": _versions(),
+        **src.describe(),
     })
     secs: dict[str, float] = manifest.setdefault("encode_seconds", {})
 

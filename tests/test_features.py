@@ -121,11 +121,85 @@ def test_cached_files_match_contract_if_present():
         validate_record(torch.load(f, weights_only=True))
 
 
+class _FakeMeta:
+    robot_type = "so_follower"
+    info = {"codebase_version": "v3.0"}
+    total_frames = 1234
+    video_keys = ["observation.images.top", "observation.images.wrist"]
+    features = {
+        "action": {"dtype": "float32", "shape": (6,), "names": ["a", "b", "c", "d", "e", "f"]},
+        "observation.images.top": {"dtype": "video", "shape": (720, 1280, 3)},
+    }
+
+
+def test_describe_is_plain_json():
+    import json
+
+    from surprisecurate.features import LeRobotEpisodes
+
+    src = LeRobotEpisodes.__new__(LeRobotEpisodes)  # skip the download in __init__
+    src.meta, src.camera_key = _FakeMeta(), "observation.images.top"
+    d = src.describe()
+    assert json.loads(json.dumps(d)) == d
+    assert d["action_dim"] == 6 and d["action_names"] == ["a", "b", "c", "d", "e", "f"]
+    assert d["camera_shape"] == [720, 1280, 3] and d["robot_type"] == "so_follower"
+    src.meta.features = {**_FakeMeta.features, "action": {"shape": (2,), "names": {"motors": ["x", "y"]}}}
+    assert src.describe()["action_names"] == ["x", "y"]
+
+
+class _FakeSrc:
+    """Synthetic episode: frame f is a flat image of value f, action f, 25 fps."""
+    repo_id, camera_key, fps = "user/fake", "observation.images.top", 25.0
+
+    def __init__(self, L):
+        self.L = L
+        self.calls = []
+
+    def table(self, ep):
+        return {"frame_index": np.arange(self.L), "timestamp": np.arange(self.L) / self.fps,
+                "action": np.arange(self.L, dtype=np.float32)[:, None].repeat(3, axis=1)}
+
+    def frames(self, ep, ids, ts):
+        self.calls.append(len(ids))
+        return torch.tensor(ids, dtype=torch.uint8)[:, None, None, None].expand(-1, 3, 20, 30).clone()
+
+    def task(self, ep):
+        return "t"
+
+
+class _FakeEnc:
+    clip_len, dim = 4, 2
+
+    def preprocess(self, frames):
+        return frames.float()[:, :, :4, :4]
+
+    def encode_pixels(self, px, clips, batch=8):
+        # z[t] = (mean of the clip's last frame value, clip length) so the test can check alignment
+        x = px[torch.as_tensor(clips)]  # [T, clip_len, 3, 4, 4]
+        return torch.stack([x[:, -1].mean(dim=(1, 2, 3)), torch.full((len(clips),), float(clips.shape[1]))], 1)
+
+
+def test_cache_episode_chunked_decode_keeps_alignment():
+    from surprisecurate.features import DECODE_CHUNK, cache_episode
+
+    L, stride = 200, 5
+    src = _FakeSrc(L)
+    rec = cache_episode(src, _FakeEnc(), ep=0, stride=stride, batch=8)
+    validate_record(rec)
+    fidx = step_frames(L, stride, 4)
+    assert rec["meta"]["frame_index"] == fidx
+    assert rec["z"][:, 0].float().tolist() == [float(f) for f in fidx]  # each step embeds the clip ending at its frame
+    assert rec["a"][:, 0].tolist() == align_actions(src.table(0)["action"], fidx, stride)[:, 0].tolist()
+    assert max(src.calls) <= DECODE_CHUNK and len(src.calls) > 1  # decoded in chunks
+    assert rec["thumbs"][:, 0, 0, 0].tolist() == [round(min(f, 255)) for f in thumb_indices(L)]
+
+
 @pytest.mark.skipif(not NETWORK, reason="set SURPRISECURATE_NETWORK=1 to download the model and a dataset")
 def test_real_encoder_and_dataset_one_episode(tmp_path):
     from surprisecurate.features import LeRobotEpisodes, VJEPA2Encoder, cache_episode
 
-    src = LeRobotEpisodes(os.environ.get("SURPRISECURATE_REPO", "RoboColosseum/so101-stack-cubes"))
+    src = LeRobotEpisodes(os.environ.get("SURPRISECURATE_REPO", "RoboColosseum/so101-stack-cubes"),
+                          os.environ.get("SURPRISECURATE_CAMERA"), os.environ.get("SURPRISECURATE_REVISION"))
     enc = VJEPA2Encoder()
     ep = src.episode_indices[0]
     rec = cache_episode(src, enc, ep, stride=6, batch=8)
