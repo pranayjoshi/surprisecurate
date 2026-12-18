@@ -1,12 +1,20 @@
 # SurpriseCurate
 
+- Scoring robot episodes by V-JEPA 2 world-model "surprise" found some bad data: at 40% planted corruption, the curated 40% subsets kept 6.6 of the 32 corrupted episodes on average, against 13.6 for random subsets.
+- Test rollout error did not improve: at every corruption level the seed-paired gap to random has a 95% interval that includes zero, and training on all 80 episodes beat every 40% subset.
+- Surprise and simple rules catch different defects; on a real teleop dataset, surprise's top 3 episodes matched an independent pixel scan's worst 3.
+
+![Rollout error vs corruption level at 40% kept](figures/dose_response.png)
+
+Write-up (PDF): [docs/writeup.pdf](docs/writeup.pdf) · source: [docs/writeup.md](docs/writeup.md)
+
+## Overview
+
 SurpriseCurate scores robot video episodes by how badly a small world model predicts them ("surprise"), then uses that score to pick a training subset. I tested it on 80 SO-101 cube-stacking episodes with 0 to 40% of them deliberately corrupted, and on a real teleoperation dataset with capture defects.
 
 The result is mostly negative. At 40% corruption, surprise curation kept about half as many corrupted episodes as a random subset of the same size (6.6 against 13.6 of 32, mean over 5 seeds), but test rollout error was not measurably lower: the seed-paired gap to random was -0.0030 with a 95% interval of [-0.0155, +0.0096]. Training on all 80 episodes, corruption included, beat every 40% subset at every corruption level. Surprise and simple rules caught different kinds of bad data. On the real dataset, the three pool episodes surprise ranked highest were the same three that an independent pixel scan had ranked worst.
 
 All numbers below are measured, offline, on one machine (Apple M1 Pro, MPS). Nothing here was run on a robot arm.
-
-![Rollout error vs corruption level at 40% kept](figures/dose_response.png)
 
 ## How it works
 

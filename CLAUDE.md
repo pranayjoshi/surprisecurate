@@ -13,10 +13,9 @@ Use a frozen V-JEPA 2 encoder plus a small action-conditioned latent predictor. 
 - PyTorch only. Keep the encoder frozen and cache latents once.
 - Score surprise out-of-fold only: never score an episode with a model trained on it.
 - Report only measured numbers. Mark anything unmeasured as a target.
-- Personal project: own laptop and accounts only; nothing from WorldEngine.
 
 ## Status
-All experiments finished (2026-12-17); write-up drafted in README.md, docs/writeup.md (+ PDF), docs/x_thread.md and docs/resume_bullet.md. Nothing committed, pushed or posted yet.
+All experiments finished (2026-12-17); write-up in README.md, docs/writeup.md (+ PDF), docs/x_thread.md and docs/resume_bullet.md. Repo is public at github.com/pranayjoshi/surprisecurate (default branch main); the X thread is not posted.
 - Environment: venv on Python 3.14 with torch 2.15, transformers 5.27.1 and lerobot[dataset] 0.7.1, on MPS.
 - Data: `cache/` (stack-cubes, 100 eps), `cache_planted/p00..p40` (planted corruption, nested), `cache_real/so101_teleop/` (wenyixu101/so101-pick-and-place, 50 eps).
 - Results: `results_p00..p40` and `results_real_teleop` (5 seeds, sampled surprise rule, checkpoints + plan_report.json); `figures/` holds the dose-response charts and the write-up figures (`scripts/make_writeup_figures.py`). `results/` (v1, 3 seeds, top-k rule) is superseded by `results_p00`.

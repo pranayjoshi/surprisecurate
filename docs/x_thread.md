@@ -1,12 +1,12 @@
 # X thread draft (not posted)
 
-Replace `[repo link]` before posting. Character counts are for the post text only.
+Post the text under each heading; attach the named figure from `figures/`.
 
 **1/7** (attach `figures/dose_response.png`)
 
-I tried curating robot video by world-model "surprise": score each episode by how badly a small V-JEPA 2 latent world model predicts it, then train on the chosen subset.
+Curating robot video by world-model "surprise" found some bad episodes and did not lower test error.
 
-It finds some bad episodes. Test error doesn't move. A thread on a mostly negative result.
+I scored each episode by how badly a small V-JEPA 2 latent world model predicts it, then trained on the chosen subset. A thread on a mostly negative result.
 
 **2/7** (no image)
 
@@ -22,11 +22,11 @@ Training on all 80 episodes, 32 of them corrupted, beat every subset.
 
 **4/7** (attach `figures/detection.png`)
 
-Surprise and simple rules catch different defects.
+Surprise and rules catch different defects.
 
-Real video with another demo's actions: surprise AUROC 0.91 at 10% corruption (3 episodes), 0.59 at 40%. Rule recall 0.
+Video with another demo's actions: surprise AUROC 0.91 at 10% corruption (3 episodes), 0.59 at 40%. Rules catch none.
 
-Frozen camera: rules catch all of them, and surprise ranks them below clean episodes, since a frozen frame is easy to predict.
+Frozen camera: rules catch all. Surprise ranks them below clean ones: frozen frames are easy to predict.
 
 **5/7** (attach `figures/real_teleop_surprise_vs_pixel_scan.png`)
 
@@ -42,4 +42,4 @@ Offline planning check: CEM on the full model lands 14.3 joint units from the re
 
 What I take from it: at 80 episodes, quantity beats cleanliness, and "drop the most surprising clips" is the wrong rule for defects that make data more predictable.
 
-Code, every number and the caveats: [repo link]
+Code, every number and the caveats: https://github.com/pranayjoshi/surprisecurate
